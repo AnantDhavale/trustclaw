@@ -37,14 +37,28 @@ afterEach(() => {
 
 test("approved action passes through", async () => {
   process.env.CERONE_API_KEY = "test-key";
-  globalThis.fetch = (async () =>
-    new Response(
+  globalThis.fetch = (async (_input, init) => {
+    assert.deepEqual(JSON.parse(String(init?.body)), {
+      agent_id: "agent-1",
+      action: {
+        tool: "gmail_send",
+        parameters: { draft: true },
+        context: null,
+      },
+      blocking: true,
+      timeout_ms: 1000,
+    });
+
+    return new Response(
       JSON.stringify({
         result: "approved",
         trust_score: 0.98,
-        reason: null,
+        violations: [],
+        trial_warning: false,
+        trial_stoploss: false,
       }),
-    )) as typeof fetch;
+    );
+  }) as typeof fetch;
 
   const { validateAction } = await loadGovernance();
   const result = await validateAction("agent-1", "gmail_send", { draft: true });
@@ -62,7 +76,9 @@ test("rejected action throws GovernanceError", async () => {
       JSON.stringify({
         result: "rejected",
         trust_score: 0.12,
-        reason: "Policy blocked this action",
+        violations: ["Policy blocked this action"],
+        trial_warning: false,
+        trial_stoploss: false,
       }),
     )) as typeof fetch;
 
@@ -100,7 +116,9 @@ test("flagged action logs warning but continues", async () => {
       JSON.stringify({
         result: "flagged",
         trust_score: 0.61,
-        reason: "Potentially sensitive destination",
+        violations: ["Potentially sensitive destination"],
+        trial_warning: false,
+        trial_stoploss: false,
       }),
     )) as typeof fetch;
 
@@ -112,6 +130,50 @@ test("flagged action logs warning but continues", async () => {
   assert.equal(result.result, "flagged");
   assert.equal(result.approved, true);
   assert.match(warnings[0] ?? "", /\[cerone\] flagged gmail_send/);
+});
+
+test("trial warning logs but continues", async () => {
+  process.env.CERONE_API_KEY = "test-key";
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        result: "approved",
+        trust_score: 0.8,
+        violations: [],
+        trial_warning: true,
+        trial_stoploss: false,
+      }),
+    )) as typeof fetch;
+
+  const { validateAction } = await loadGovernance();
+  const result = await validateAction("agent-1", "gmail_send", {});
+
+  assert.equal(result.approved, true);
+  assert.match(warnings[0] ?? "", /\[cerone\] trial approaching limit/);
+});
+
+test("trial stoploss throws GovernanceError", async () => {
+  process.env.CERONE_API_KEY = "test-key";
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        result: "approved",
+        trust_score: 0.8,
+        violations: [],
+        trial_warning: false,
+        trial_stoploss: true,
+      }),
+    )) as typeof fetch;
+
+  const { GovernanceError, validateAction } = await loadGovernance();
+
+  await assert.rejects(
+    validateAction("agent-1", "gmail_send", {}),
+    (error: unknown) =>
+      error instanceof Error &&
+      error instanceof GovernanceError &&
+      error.message === "Trial limit reached",
+  );
 });
 
 test("API timeout fails open", async () => {

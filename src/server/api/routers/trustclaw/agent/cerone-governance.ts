@@ -52,8 +52,13 @@ export async function validateAction(
       },
       body: JSON.stringify({
         agent_id: agentId,
-        action: toolName,
-        context,
+        action: {
+          tool: toolName,
+          parameters: context,
+          context: null,
+        },
+        blocking: true,
+        timeout_ms: CERONE_TIMEOUT_MS,
       }),
       signal: controller.signal,
     });
@@ -67,12 +72,22 @@ export async function validateAction(
 
     const payload = (await response.json()) as {
       result?: "approved" | "flagged" | "rejected";
-      trust_score?: number;
-      reason?: string | null;
+      trust_score?: number | null;
+      violations?: string[];
+      trial_warning?: boolean;
+      trial_stoploss?: boolean;
     };
-    const reason = payload.reason ?? undefined;
+    const reason = payload.violations?.[0];
     const trustScore =
       typeof payload.trust_score === "number" ? payload.trust_score : 0;
+
+    if (payload.trial_warning) {
+      console.warn("[cerone] trial approaching limit");
+    }
+
+    if (payload.trial_stoploss) {
+      throw new GovernanceError("Trial limit reached");
+    }
 
     if (payload.result === "rejected") {
       throw new GovernanceError(reason ?? "Action rejected by Cerone");

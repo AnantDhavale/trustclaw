@@ -23,7 +23,10 @@ This dashboard uses a **single tRPC backend** running within Next.js. Auth is ha
 TrustClaw supports optional runtime governance via Cerone.
 When `CERONE_API_KEY` is set, every tool call is validated before execution.
 Actions can be approved, flagged (allowed with warning), or rejected (blocked).
-Get a free trial token: `pip install cerone && cerone demo`
+Get a free trial token in 30 seconds:
+`pip install cerone`
+`cerone demo`
+Copy the `sk_trial_...` token and paste it into `CERONE_API_KEY`.
 
 ### tRPC (Backend)
 
